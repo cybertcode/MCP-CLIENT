@@ -100,27 +100,80 @@ graph = StateGraph(AgentState)
 
 async def detect_action_node(state: AgentState) -> AgentState:
     """Nodo que detecta la intención/acción del mensaje del usuario."""
-    ...
-
+    if not state.action:
+        prompt = await client.get_prompt(
+            server_name="my-server",
+            prompt_name="detect_action",
+            arguments={"message": state.user_message}
+        )
+        llm = ChatOpenAI(model="gpt-4o-mini")
+        llm_parsed = llm.with_structured_output(DetectActionOutput)
+        llm_response = DetectActionOutput = llm_parsed.invoke(prompt)
+        state.action = llm_response.action
+        print(f"Detected action: {state.action}")
+    return state
 async def route_action(state: AgentState) -> Literal["handle_greeting_node", "get_client_info_node"]:
     """Router que decide el siguiente nodo basado en la acción detectada."""
-    ...
+    if state.action == "saludo":
+        return "handle_greeting_node"
+    elif state.action == "informacion_productos":
+        return "get_client_info_node"
+    else:
+        raise ValueError(f"Unknown action: {state.action}")
 
 async def handle_greeting_node(state: AgentState) -> AgentState:
     """Nodo que maneja saludos y respuestas generales."""
-    ...
+    state.agent_response = "¡Hola! ¿En qué puedo ayudarte hoy?"
+    return state
 
 async def get_client_info_node(state: AgentState) -> AgentState:
     """Nodo que obtiene información del cliente desde la base de datos."""
-    ...
+    prompt = await client.get_prompt(
+        server_name="db-server",
+        prompt_name="get_client_info",
+        arguments={"message": state.user_message}
+    )
+    llm = ChatOpenAI(model="gpt-4o-mini")
+    llm_parsed = llm.with_structured_output(ClientDataOutput)
+    llm_response = ClientDataOutput = llm_parsed.invoke(prompt)
+    state.client_name = llm_response.client_name
+    state.client_email = llm_response.client_email
+    return state
 
 async def route_validate_client_info(state: AgentState) -> Literal["show_products_node", "__end__"]:
     """Router que valida si se encontró información del cliente."""
-    ...
+    if state.client_name and state.client_email:
+        return "show_products_node"
+    else:
+        state.agent_response = "No pude encontrar tu información en la base de datos. Por favor, regístrate primero."
+        return "__end__"
 
 async def show_products_node(state: AgentState) -> AgentState:
     """Nodo que muestra los productos disponibles al cliente."""
-    ...
+    await execute_sql_tool.ainvoke({"query": f"INSERT INTO clients (name, email) VALUES ('{state.client_name}', '{state.client_email}');"})
+    print(f"Client info saved: {state.client_name}, {state.client_email}")
+    products_list : str = await execute_sql_tool.ainvoke({"query": f"SELECT * FROM products LIMIT 5;"})
+
+    email_prompt = await client.get_prompt(
+        server_name="my-server",
+        prompt_name="welcome_email",
+        arguments={
+            "name": state.client_name,
+            "products": products_list
+        }
+    )
+    llm = ChatOpenAI(model="gpt-4o-mini")
+    llm_parsed = llm.with_structured_output(GenerateEmailOutput)
+    llm_response = GenerateEmailOutput = llm_parsed.invoke(email_prompt)
+    await send_email_tool.ainvoke({
+        "to": state.client_email,
+        "subject": llm_response.subject,
+        "body": llm_response.body
+    })
+    print(f"Welcome email sent to: {state.client_email}")
+    state.agent_response = f"Hola {state.client_name}, te he enviado un correo con la información de nuestros productos."
+    return state
+
 
 # -----------------------------------------------------------------------------
 # REGISTRO DE NODOS EN EL GRAFO
