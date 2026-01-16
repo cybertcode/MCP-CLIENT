@@ -95,25 +95,42 @@ class GenerateEmailOutput(BaseModel):
 graph = StateGraph(AgentState)
 
 # -----------------------------------------------------------------------------
-# NODOS DEL GRAFO (pendientes de implementar)
+# NODOS DEL GRAFO
 # -----------------------------------------------------------------------------
 
 async def detect_action_node(state: AgentState) -> AgentState:
-    """Nodo que detecta la intención/acción del mensaje del usuario."""
+    """
+    Nodo que detecta la intención/acción del mensaje del usuario.
+    Utiliza un LLM con salida estructurada para clasificar el mensaje.
+    
+    Acciones posibles:
+    - "saludo": El usuario está saludando
+    - "informacion_productos": El usuario quiere información de productos
+    """
     if not state.action:
+        # Obtener el prompt de detección de acción desde el servidor MCP
         prompt = await client.get_prompt(
             server_name="my-server",
             prompt_name="detect_action",
             arguments={"message": state.user_message}
         )
+        # Configurar el LLM con salida estructurada
         llm = ChatOpenAI(model="gpt-4o-mini")
         llm_parsed = llm.with_structured_output(DetectActionOutput)
-        llm_response = DetectActionOutput = llm_parsed.invoke(prompt)
+        # Invocar el LLM y obtener la acción detectada
+        llm_response = llm_parsed.invoke(prompt)
         state.action = llm_response.action
         print(f"Detected action: {state.action}")
     return state
+
 async def route_action(state: AgentState) -> Literal["handle_greeting_node", "get_client_info_node"]:
-    """Router que decide el siguiente nodo basado en la acción detectada."""
+    """
+    Router que decide el siguiente nodo basado en la acción detectada.
+    
+    Rutas:
+    - "saludo" -> handle_greeting_node
+    - "informacion_productos" -> get_client_info_node
+    """
     if state.action == "saludo":
         return "handle_greeting_node"
     elif state.action == "informacion_productos":
@@ -122,26 +139,41 @@ async def route_action(state: AgentState) -> Literal["handle_greeting_node", "ge
         raise ValueError(f"Unknown action: {state.action}")
 
 async def handle_greeting_node(state: AgentState) -> AgentState:
-    """Nodo que maneja saludos y respuestas generales."""
+    """
+    Nodo que maneja saludos y respuestas generales.
+    Responde con un saludo amigable al usuario.
+    """
     state.agent_response = "¡Hola! ¿En qué puedo ayudarte hoy?"
     return state
 
 async def get_client_info_node(state: AgentState) -> AgentState:
-    """Nodo que obtiene información del cliente desde la base de datos."""
+    """
+    Nodo que extrae información del cliente desde el mensaje del usuario.
+    Utiliza un LLM para parsear nombre y email del mensaje.
+    """
+    # Obtener el prompt para extraer datos del cliente
     prompt = await client.get_prompt(
         server_name="db-server",
         prompt_name="get_client_info",
         arguments={"message": state.user_message}
     )
+    # Configurar el LLM con salida estructurada para datos del cliente
     llm = ChatOpenAI(model="gpt-4o-mini")
     llm_parsed = llm.with_structured_output(ClientDataOutput)
-    llm_response = ClientDataOutput = llm_parsed.invoke(prompt)
+    # Invocar el LLM y extraer nombre y email
+    llm_response = llm_parsed.invoke(prompt)
     state.client_name = llm_response.client_name
     state.client_email = llm_response.client_email
     return state
 
 async def route_validate_client_info(state: AgentState) -> Literal["show_products_node", "__end__"]:
-    """Router que valida si se encontró información del cliente."""
+    """
+    Router que valida si se encontró información del cliente.
+    
+    Rutas:
+    - Cliente válido (nombre y email) -> show_products_node
+    - Cliente inválido -> __end__ (termina el flujo)
+    """
     if state.client_name and state.client_email:
         return "show_products_node"
     else:
@@ -149,11 +181,27 @@ async def route_validate_client_info(state: AgentState) -> Literal["show_product
         return "__end__"
 
 async def show_products_node(state: AgentState) -> AgentState:
-    """Nodo que muestra los productos disponibles al cliente."""
-    await execute_sql_tool.ainvoke({"query": f"INSERT INTO clients (name, email) VALUES ('{state.client_name}', '{state.client_email}');"})
+    """
+    Nodo que registra al cliente y envía email con productos.
+    
+    Flujo:
+    1. Guardar información del cliente en la base de datos
+    2. Obtener lista de productos disponibles
+    3. Generar email personalizado con LLM
+    4. Enviar email al cliente
+    """
+    # Paso 1: Insertar cliente en la base de datos
+    await execute_sql_tool.ainvoke({
+        "query": f"INSERT INTO clients (name, email) VALUES ('{state.client_name}', '{state.client_email}');"
+    })
     print(f"Client info saved: {state.client_name}, {state.client_email}")
-    products_list : str = await execute_sql_tool.ainvoke({"query": f"SELECT * FROM products LIMIT 5;"})
+    
+    # Paso 2: Obtener lista de productos (máximo 5)
+    products_list: str = await execute_sql_tool.ainvoke({
+        "query": "SELECT * FROM products LIMIT 5;"
+    })
 
+    # Paso 3: Generar contenido del email con LLM
     email_prompt = await client.get_prompt(
         server_name="my-server",
         prompt_name="welcome_email",
@@ -164,13 +212,17 @@ async def show_products_node(state: AgentState) -> AgentState:
     )
     llm = ChatOpenAI(model="gpt-4o-mini")
     llm_parsed = llm.with_structured_output(GenerateEmailOutput)
-    llm_response = GenerateEmailOutput = llm_parsed.invoke(email_prompt)
+    llm_response = llm_parsed.invoke(email_prompt)
+    
+    # Paso 4: Enviar email de bienvenida con productos
     await send_email_tool.ainvoke({
         "to": state.client_email,
         "subject": llm_response.subject,
         "body": llm_response.body
     })
     print(f"Welcome email sent to: {state.client_email}")
+    
+    # Establecer respuesta final para el usuario
     state.agent_response = f"Hola {state.client_name}, te he enviado un correo con la información de nuestros productos."
     return state
 
