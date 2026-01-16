@@ -285,8 +285,11 @@ async def main():
     Función principal asíncrona donde se implementará la lógica del agente.
     TODO: Implementar el agente con LangGraph usando las herramientas MCP.
     """
-    print("Running app...")
+    initial_state = {
+        "user_message": "Hola.",
+    }
+    currect_state = await graph_compiled.ainvoke(initial_state)
+    print(f"Agent response: {currect_state['agent_response']}")
 
 # Punto de entrada del programa
-if __name__ == "__main__":
-    asyncio.run(main())
+asyncio.run(main())
