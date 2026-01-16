@@ -8,7 +8,7 @@ import os
 import asyncio
 from typing import Literal
 from langchain_mcp_adapters.client import MultiServerMCPClient
-from langchain_openai import ChatOpenAI
+from langchain_google_genai import ChatGoogleGenerativeAI
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from langgraph.graph import StateGraph, START, END
@@ -114,8 +114,8 @@ async def detect_action_node(state: AgentState) -> AgentState:
             prompt_name="detect_action",
             arguments={"message": state.user_message}
         )
-        # Configurar el LLM con salida estructurada
-        llm = ChatOpenAI(model="gpt-4o-mini")
+        # Configurar el LLM con salida estructurada (Google Gemini)
+        llm = ChatGoogleGenerativeAI(model="models/gemini-2.5-flash")
         llm_parsed = llm.with_structured_output(DetectActionOutput)
         # Invocar el LLM y obtener la acción detectada
         llm_response = llm_parsed.invoke(prompt)
@@ -157,8 +157,8 @@ async def get_client_info_node(state: AgentState) -> AgentState:
         prompt_name="get_client_info",
         arguments={"message": state.user_message}
     )
-    # Configurar el LLM con salida estructurada para datos del cliente
-    llm = ChatOpenAI(model="gpt-4o-mini")
+    # Configurar el LLM con salida estructurada para datos del cliente (Google Gemini)
+    llm = ChatGoogleGenerativeAI(model="models/gemini-2.5-flash")
     llm_parsed = llm.with_structured_output(ClientDataOutput)
     # Invocar el LLM y extraer nombre y email
     llm_response = llm_parsed.invoke(prompt)
@@ -210,7 +210,7 @@ async def show_products_node(state: AgentState) -> AgentState:
             "products": products_list
         }
     )
-    llm = ChatOpenAI(model="gpt-4o-mini")
+    llm = ChatGoogleGenerativeAI(model="models/gemini-2.5-flash")
     llm_parsed = llm.with_structured_output(GenerateEmailOutput)
     llm_response = llm_parsed.invoke(email_prompt)
 
