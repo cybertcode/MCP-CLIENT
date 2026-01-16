@@ -102,7 +102,7 @@ async def detect_action_node(state: AgentState) -> AgentState:
     """
     Nodo que detecta la intención/acción del mensaje del usuario.
     Utiliza un LLM con salida estructurada para clasificar el mensaje.
-    
+
     Acciones posibles:
     - "saludo": El usuario está saludando
     - "informacion_productos": El usuario quiere información de productos
@@ -126,7 +126,7 @@ async def detect_action_node(state: AgentState) -> AgentState:
 async def route_action(state: AgentState) -> Literal["handle_greeting_node", "get_client_info_node"]:
     """
     Router que decide el siguiente nodo basado en la acción detectada.
-    
+
     Rutas:
     - "saludo" -> handle_greeting_node
     - "informacion_productos" -> get_client_info_node
@@ -169,7 +169,7 @@ async def get_client_info_node(state: AgentState) -> AgentState:
 async def route_validate_client_info(state: AgentState) -> Literal["show_products_node", "__end__"]:
     """
     Router que valida si se encontró información del cliente.
-    
+
     Rutas:
     - Cliente válido (nombre y email) -> show_products_node
     - Cliente inválido -> __end__ (termina el flujo)
@@ -183,7 +183,7 @@ async def route_validate_client_info(state: AgentState) -> Literal["show_product
 async def show_products_node(state: AgentState) -> AgentState:
     """
     Nodo que registra al cliente y envía email con productos.
-    
+
     Flujo:
     1. Guardar información del cliente en la base de datos
     2. Obtener lista de productos disponibles
@@ -195,7 +195,7 @@ async def show_products_node(state: AgentState) -> AgentState:
         "query": f"INSERT INTO clients (name, email) VALUES ('{state.client_name}', '{state.client_email}');"
     })
     print(f"Client info saved: {state.client_name}, {state.client_email}")
-    
+
     # Paso 2: Obtener lista de productos (máximo 5)
     products_list: str = await execute_sql_tool.ainvoke({
         "query": "SELECT * FROM products LIMIT 5;"
@@ -213,7 +213,7 @@ async def show_products_node(state: AgentState) -> AgentState:
     llm = ChatOpenAI(model="gpt-4o-mini")
     llm_parsed = llm.with_structured_output(GenerateEmailOutput)
     llm_response = llm_parsed.invoke(email_prompt)
-    
+
     # Paso 4: Enviar email de bienvenida con productos
     await send_email_tool.ainvoke({
         "to": state.client_email,
@@ -221,7 +221,7 @@ async def show_products_node(state: AgentState) -> AgentState:
         "body": llm_response.body
     })
     print(f"Welcome email sent to: {state.client_email}")
-    
+
     # Establecer respuesta final para el usuario
     state.agent_response = f"Hola {state.client_name}, te he enviado un correo con la información de nuestros productos."
     return state
