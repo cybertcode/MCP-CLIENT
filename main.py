@@ -14,8 +14,24 @@ Arquitectura:
     - MCP Servers: Servidores que proveen herramientas (Supabase, email)
     - Google Gemini: LLM para procesamiento de lenguaje natural
 
+Requisitos de Instalación:
+    - Node.js v20+ (v25 requiere instalación global de dependencias)
+    - Servidor MCP de Supabase instalado globalmente:
+        npm install -g @supabase/mcp-server-supabase @modelcontextprotocol/sdk zod
+    - Variables de entorno en archivo .env:
+        - SUPABASE_PROJECT_ID: ID del proyecto de Supabase
+        - SUPABASE_ACCESS_TOKEN: Token de acceso de Supabase
+        - GOOGLE_API_KEY: API Key de Google Gemini
+
+Notas de Configuración:
+    - El servidor MCP de Supabase se ejecuta usando el comando global
+      'mcp-server-supabase' en lugar de 'npx' para evitar problemas de
+      compatibilidad con Node.js v25+ y peer dependencies.
+    - Si se usa npx, pueden ocurrir errores de módulos no encontrados
+      (@modelcontextprotocol/sdk, zod) debido a la resolución de dependencias.
+
 Autor: MKevyn
-Versión: 1.0.0
+Versión: 1.1.0
 Fecha: Enero 2026
 """
 
@@ -121,7 +137,6 @@ async def main():
         - saludo → handle_greeting → END
         - informacion_productos → get_client_info → [show_products | request_info] → END
     """
-
     # =========================================================================
     # CONFIGURACIÓN DE SERVIDORES MCP
     # =========================================================================
@@ -134,13 +149,27 @@ async def main():
             # Servidor de Supabase (Base de Datos)
             # -----------------------------------------------------------------
             # Proporciona herramientas para ejecutar SQL, listar tablas, etc.
-            # Se conecta vía stdin/stdout usando npx para ejecutar el servidor.
+            # Se conecta vía stdin/stdout usando el comando instalado globalmente.
+            #
+            # IMPORTANTE: Se usa 'mcp-server-supabase' (instalación global) en lugar
+            # de 'npx -y @supabase/mcp-server-supabase' debido a problemas de
+            # compatibilidad con Node.js v25+ donde npx no resuelve correctamente
+            # las peer dependencies (@modelcontextprotocol/sdk, zod).
+            #
+            # Para instalar globalmente:
+            #   npm install -g @supabase/mcp-server-supabase @modelcontextprotocol/sdk zod
+            #
+            # Herramientas disponibles del servidor:
+            #   - execute_sql: Ejecutar consultas SQL
+            #   - list_tables: Listar tablas de la BD
+            #   - list_extensions: Ver extensiones instaladas
+            #   - apply_migration: Aplicar migraciones
+            #   - get_logs: Obtener logs del proyecto
+            #   - Y más... (ver documentación de @supabase/mcp-server-supabase)
             "db-server": {
                 "transport": "stdio",
-                "command": "npx",
+                "command": "mcp-server-supabase",
                 "args": [
-                    "-y",
-                    "@supabase/mcp-server-supabase",
                     f"--project-ref={os.getenv('SUPABASE_PROJECT_ID')}",
                 ],
                 "env": {
@@ -453,10 +482,29 @@ async def main():
     # EJECUCIÓN DE PRUEBAS DEL AGENTE
     # =========================================================================
     # Las siguientes pruebas demuestran el flujo completo del agente.
+    # Simulan una conversación típica donde:
+    #   1. El usuario solicita información pero no proporciona datos
+    #   2. El usuario proporciona sus datos de contacto para recibir info
+    #
+    # Flujo esperado de las pruebas:
+    # ┌─────────────────────────────────────────────────────────────────────┐
+    # │ PRUEBA 1: Solicitud sin datos de contacto                          │
+    # │   Input:  "Hola, me gustaría obtener información..."               │
+    # │   Flujo:  START → detect_action → get_client_info → request_info   │
+    # │   Output: Solicitud de nombre y correo electrónico                 │
+    # ├─────────────────────────────────────────────────────────────────────┤
+    # │ PRUEBA 2: Usuario proporciona datos de contacto                    │
+    # │   Input:  "MKevyn kevyn_94@outlook.com" (con action preestablecida)│
+    # │   Flujo:  START → detect_action → get_client_info → show_products  │
+    # │   Output: Confirmación de registro y envío de email                │
+    # │   Acciones: INSERT en BD + Envío de correo de bienvenida           │
+    # └─────────────────────────────────────────────────────────────────────┘
 
     print("\n" + "="*60)
     print("🧪 PRUEBA 1: Usuario solicita información de productos")
     print("="*60)
+    # Caso: Usuario quiere info pero NO proporciona nombre/email
+    # Resultado esperado: El agente debe solicitar los datos de contacto
 
     state1 = {"user_message": "Hola, me gustaría obtener información sobre sus productos."}
     result1 = await graph_compiled.ainvoke(state1)
@@ -465,15 +513,20 @@ async def main():
     print("\n" + "="*60)
     print("🧪 PRUEBA 2: Usuario proporciona sus datos de contacto")
     print("="*60)
+    # Caso: Usuario proporciona nombre y email (simula continuación de conversación)
+    # La action='informacion_productos' se preestablece para simular que ya pasó
+    # por el nodo de detección en una conversación previa.
+    # Resultado esperado:
+    #   1. Extracción de datos: nombre=MKevyn, email=kevyn_94@outlook.com
+    #   2. Registro en BD: INSERT INTO clients
+    #   3. Envío de email de bienvenida con catálogo de productos
 
     state2 = {"user_message": "MKevyn kevyn_94@outlook.com", "action": "informacion_productos"}
     result2 = await graph_compiled.ainvoke(state2)
     print(f"🤖 Respuesta del agente: {result2.get('agent_response', 'Sin respuesta')}")
 
-
 # =============================================================================
 # PUNTO DE ENTRADA DEL PROGRAMA
 # =============================================================================
-if __name__ == "__main__":
-    print("🚀 Iniciando cliente MCP con agente LangGraph...")
-    asyncio.run(main())
+
+asyncio.run(main())
