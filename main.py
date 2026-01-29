@@ -30,8 +30,37 @@ Notas de Configuración:
     - Si se usa npx, pueden ocurrir errores de módulos no encontrados
       (@modelcontextprotocol/sdk, zod) debido a la resolución de dependencias.
 
+Autenticación Cliente-Servidor MCP:
+    El protocolo MCP soporta diferentes mecanismos de autenticación dependiendo
+    del tipo de transporte utilizado:
+
+    1. Transporte STDIO (stdin/stdout):
+       - Autenticación mediante variables de entorno
+       - Las credenciales se pasan al proceso hijo vía 'env' en la configuración
+       - Ejemplo: SUPABASE_ACCESS_TOKEN para el servidor de Supabase
+       - Seguro porque las credenciales no viajan por red
+
+    2. Transporte HTTP (streamable_http/sse):
+       - Autenticación mediante headers HTTP
+       - Se usa el header 'Authorization' con Bearer Token
+       - Formato: {"headers": {"authorization": "Bearer <token>"}}
+       - El servidor debe validar el token en cada request
+       - Importante: Usar HTTPS en producción para proteger el token
+
+    Flujo de autenticación HTTP:
+        Cliente                          Servidor
+           |                                 |
+           |  POST /mcp                      |
+           |  Authorization: Bearer token   |
+           | ------------------------------> |
+           |                                 |  Validar token
+           |                                 |  Verificar permisos
+           |  200 OK / 401 Unauthorized      |
+           | <------------------------------ |
+           |                                 |
+
 Autor: MKevyn
-Versión: 1.1.0
+Versión: 1.2.0
 Fecha: Enero 2026
 """
 
@@ -172,6 +201,12 @@ async def main():
                 "args": [
                     f"--project-ref={os.getenv('SUPABASE_PROJECT_ID')}",
                 ],
+                # AUTENTICACIÓN STDIO:
+                # Las credenciales se pasan como variables de entorno al proceso.
+                # El servidor MCP de Supabase requiere SUPABASE_ACCESS_TOKEN para
+                # autenticar las llamadas a la API de Supabase Management.
+                # Este método es seguro porque las credenciales permanecen en memoria
+                # del proceso y no se transmiten por red.
                 "env": {
                     "SUPABASE_ACCESS_TOKEN": os.getenv("SUPABASE_ACCESS_TOKEN")
                 }
@@ -181,9 +216,36 @@ async def main():
             # -----------------------------------------------------------------
             # Servidor local que expone herramientas de envío de email y
             # prompts personalizados. Debe estar corriendo en localhost:8000.
+            #
+            # AUTENTICACIÓN HTTP:
+            # Se utiliza Bearer Token en el header Authorization para autenticar
+            # las conexiones al servidor MCP. El servidor debe implementar
+            # middleware de validación que:
+            #   1. Extraiga el token del header 'Authorization'
+            #   2. Valide el token contra una lista de tokens válidos o un servicio
+            #   3. Rechace conexiones con 401 Unauthorized si el token es inválido
+            #
+            # Ejemplo de validación en el servidor (Python/FastAPI):
+            #   @app.middleware("http")
+            #   async def validate_token(request, call_next):
+            #       token = request.headers.get("authorization")
+            #       if token != "Bearer my-secret-token":
+            #           return JSONResponse(status_code=401, content={"error": "Unauthorized"})
+            #       return await call_next(request)
+            #
+            # SEGURIDAD:
+            #   - En desarrollo: HTTP localhost es aceptable
+            #   - En producción: SIEMPRE usar HTTPS para proteger el token en tránsito
+            #   - Considerar rotación periódica de tokens
+            #   - Usar tokens con permisos mínimos necesarios (principio de menor privilegio)
             "my-server": {
                 "transport": "streamable_http",
                 "url": "http://localhost:8000/mcp",
+                # Header de autenticación Bearer Token
+                # El servidor valida este token antes de procesar cualquier request
+                "headers": {
+                    "authorization": "Bearer my-secret-token"
+                }
             }
         }
     )
