@@ -60,7 +60,7 @@ Autenticación Cliente-Servidor MCP:
            |                                 |
 
 Autor: MKevyn
-Versión: 1.2.0
+Versión: 1.3.0
 Fecha: Enero 2026
 """
 
@@ -217,6 +217,15 @@ async def main():
             # Servidor local que expone herramientas de envío de email y
             # prompts personalizados. Debe estar corriendo en localhost:8000.
             #
+            # ENDPOINT DE DESPLIEGUE:
+            # La URL '/api/mcp' sigue el patrón estándar de APIs REST donde:
+            #   - '/api' es el prefijo común para rutas de API
+            #   - '/mcp' identifica el endpoint del protocolo MCP
+            # Este formato facilita:
+            #   - Configuración de proxy reverso (nginx, traefik)
+            #   - Separación de rutas estáticas vs API
+            #   - Versionado futuro (ej: /api/v2/mcp)
+            #
             # AUTENTICACIÓN HTTP:
             # Se utiliza Bearer Token en el header Authorization para autenticar
             # las conexiones al servidor MCP. El servidor debe implementar
@@ -240,7 +249,8 @@ async def main():
             #   - Usar tokens con permisos mínimos necesarios (principio de menor privilegio)
             "my-server": {
                 "transport": "streamable_http",
-                "url": "http://localhost:8000/mcp",
+                # URL del endpoint MCP con prefijo /api para despliegue
+                "url": "http://localhost:8000/api/mcp",
                 # Header de autenticación Bearer Token
                 # El servidor valida este token antes de procesar cualquier request
                 "headers": {
