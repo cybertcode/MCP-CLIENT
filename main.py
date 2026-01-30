@@ -82,6 +82,10 @@ from langgraph.graph import StateGraph, START, END
 # Cargar variables de entorno desde archivo .env para credenciales seguras
 load_dotenv()
 
+# Modelo de Gemini configurable via variable de entorno
+# Opciones: gemini-2.5-flash, gemini-1.5-flash, gemini-1.5-pro, gemini-2.0-flash
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+
 # =============================================================================
 # DEFINICIÓN DEL ESTADO DEL AGENTE
 # =============================================================================
@@ -250,11 +254,12 @@ async def main():
             "my-server": {
                 "transport": "streamable_http",
                 # URL del endpoint MCP con prefijo /api para despliegue
-                "url": "http://localhost:8000/api/mcp",
+                # "url": "http://localhost:8000/api/mcp",
+                "url": "https://mcp-server-testeando.fastmcp.app/mcp",
                 # Header de autenticación Bearer Token
                 # El servidor valida este token antes de procesar cualquier request
                 "headers": {
-                    "authorization": "Bearer my-secret-token"
+                    "authorization": f"Bearer {os.getenv('FASTMCP_TOKEN')}"
                 }
             }
         }
@@ -322,7 +327,7 @@ async def main():
                 arguments={"message": state["user_message"]}
             )
             # Configurar LLM con salida estructurada (Google Gemini)
-            llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
+            llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
             llm_parsed = llm.with_structured_output(DetectActionOutput)
             llm_response = llm_parsed.invoke(prompt)
             print(f"🔍 Acción detectada: {llm_response.action}")
@@ -385,7 +390,7 @@ async def main():
             arguments={"message": state["user_message"]}
         )
         # Procesar con LLM y salida estructurada
-        llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
+        llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
         llm_parsed = llm.with_structured_output(ClientDataOutput)
         llm_response = llm_parsed.invoke(prompt)
         print(f"👤 Datos extraídos: nombre={llm_response.name}, email={llm_response.email}")
@@ -469,7 +474,7 @@ async def main():
                 "products": str(products_list)
             }
         )
-        llm = ChatGoogleGenerativeAI(model="gemini-2.5-flash")
+        llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
         llm_parsed = llm.with_structured_output(GenerateEmailOutput)
         llm_response = llm_parsed.invoke(email_prompt)
 
