@@ -1,6 +1,10 @@
 # 🤖 MCP Client
 
-Cliente de Protocolo de Contexto de Modelo (Model Context Protocol) que implementa un agente conversacional inteligente usando LangGraph.
+Cliente de Protocolo de Contexto de Modelo (Model Context Protocol) que implementa un agente conversacional inteligente usando LangGraph con interfaz web Chainlit.
+
+[![Python](https://img.shields.io/badge/Python-3.13+-blue.svg)](https://python.org)
+[![LangGraph](https://img.shields.io/badge/LangGraph-1.0+-green.svg)](https://langchain.com)
+[![Chainlit](https://img.shields.io/badge/Chainlit-2.9+-purple.svg)](https://chainlit.io)
 
 ## ✨ Características
 
@@ -9,30 +13,38 @@ Cliente de Protocolo de Contexto de Modelo (Model Context Protocol) que implemen
 - 🔄 **Flujo inteligente** - Detecta intenciones y extrae datos automáticamente
 - 📧 **Envío de emails** - Genera y envía correos personalizados
 - 💾 **Persistencia** - Almacena clientes en Supabase
+- 🌐 **Interfaz Web** - Chat interactivo con Chainlit
 
 ## 🏗️ Arquitectura
 
 ```
-┌─────────────────────────────────────────────────────────────────┐
-│                        MCP Client                               │
-│  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
-│  │   LangGraph  │───▶│  MCP Tools   │───▶│  LLM (Multi) │      │
-│  │   (Flujo)    │    │  (Prompts)   │    │  Provider    │      │
-│  └──────────────┘    └──────────────┘    └──────────────┘      │
-└─────────────────────────────────────────────────────────────────┘
-                                │
-                 ┌──────────────┼──────────────┐
-                 ▼              ▼              ▼
-          ┌───────────┐  ┌───────────┐  ┌───────────┐
-          │  FastMCP  │  │  Supabase │  │   Email   │
-          │  Server   │  │    MCP    │  │   Tool    │
-          └───────────┘  └───────────┘  └───────────┘
+┌─────────────────────────────────────────────────────────────────────────┐
+│                           MCP Client                                    │
+│  ┌─────────────┐    ┌──────────────┐    ┌──────────────┐               │
+│  │  Chainlit   │───▶│  LangGraph   │───▶│  LLM (Multi) │               │
+│  │  (Web UI)   │    │  (Flujo)     │    │  Provider    │               │
+│  └─────────────┘    └──────────────┘    └──────────────┘               │
+│                            │                                            │
+│                     ┌──────┴──────┐                                     │
+│                     ▼             ▼                                     │
+│              ┌───────────┐  ┌───────────┐                               │
+│              │ MCP Tools │  │  Prompts  │                               │
+│              └───────────┘  └───────────┘                               │
+└─────────────────────────────────────────────────────────────────────────┘
+                                    │
+                     ┌──────────────┼──────────────┐
+                     ▼              ▼              ▼
+              ┌───────────┐  ┌───────────┐  ┌───────────┐
+              │  FastMCP  │  │  Supabase │  │   Email   │
+              │  Cloud    │  │    MCP    │  │   Tool    │
+              └───────────┘  └───────────┘  └───────────┘
 ```
 
 ## 📦 Requisitos
 
 - Python 3.13+
 - [uv](https://docs.astral.sh/uv/) (gestor de paquetes)
+- Node.js 20+ (para servidor MCP de Supabase local)
 
 ## 🚀 Instalación
 
@@ -108,8 +120,21 @@ SUPABASE_ACCESS_TOKEN=tu_access_token
 
 ## 🎮 Uso
 
+### 🌐 Interfaz Web (Chainlit) - RECOMENDADO
+
 ```bash
-# Ejecutar el cliente
+# Iniciar la interfaz web
+uv run chainlit run app.py --port 8080
+```
+
+Abre tu navegador en: **http://localhost:8080**
+
+![Chainlit Interface](https://chainlit.io/images/chainlit-banner.png)
+
+### 💻 Línea de Comandos (CLI)
+
+```bash
+# Ejecutar el cliente por terminal
 uv run main.py
 ```
 
@@ -162,11 +187,15 @@ LLM_MODEL=llama3.2
 
 ```
 mcp-client/
-├── main.py           # Código principal del agente
+├── main.py           # Agente MCP por línea de comandos (CLI)
+├── app.py            # Interfaz web con Chainlit
 ├── pyproject.toml    # Dependencias del proyecto
 ├── .env              # Variables de entorno (no commitear)
 ├── .env.example      # Ejemplo de variables de entorno
+├── .chainlit/        # Configuración de Chainlit
+├── chainlit.md       # Mensaje de bienvenida de Chainlit
 ├── graph.png         # Diagrama del flujo generado
+├── langgraph.json    # Configuración de LangGraph Studio
 ├── README.md         # Este archivo
 └── uv.lock           # Lock de dependencias
 ```
