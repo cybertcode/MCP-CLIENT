@@ -2,50 +2,63 @@
 MCP Client - Cliente de Protocolo de Contexto de Modelo (Model Context Protocol)
 
 Este módulo implementa un agente conversacional utilizando LangGraph que se conecta
-a múltiples servidores MCP para obtener herramientas y prompts. El agente puede:
+a servidores MCP (Model Context Protocol) para obtener herramientas y prompts.
 
+El agente puede:
 - Detectar la intención del usuario (saludo o solicitud de productos)
 - Extraer información de contacto del mensaje del usuario
 - Registrar clientes en base de datos Supabase
 - Enviar correos electrónicos personalizados con información de productos
 
 Arquitectura:
-    - LangGraph: Orquestación del flujo de conversación mediante grafos
-    - MCP Servers: Servidores que proveen herramientas (Supabase, email)
-    - Google Gemini: LLM para procesamiento de lenguaje natural
+    ┌─────────────────────────────────────────────────────────────────┐
+    │                        MCP Client                               │
+    │  ┌──────────────┐    ┌──────────────┐    ┌──────────────┐      │
+    │  │   LangGraph  │───▶│  MCP Tools   │───▶│  LLM (Multi) │      │
+    │  │   (Flujo)    │    │  (Prompts)   │    │  Provider    │      │
+    │  └──────────────┘    └──────────────┘    └──────────────┘      │
+    └─────────────────────────────────────────────────────────────────┘
+                                    │
+                     ┌──────────────┼──────────────┐
+                     ▼              ▼              ▼
+              ┌───────────┐  ┌───────────┐  ┌───────────┐
+              │  FastMCP  │  │  Supabase │  │   Email   │
+              │  Server   │  │    MCP    │  │   Tool    │
+              └───────────┘  └───────────┘  └───────────┘
+
+Proveedores LLM Soportados:
+    - Groq: Inferencia ultra-rápida (RECOMENDADO - 14,400 req/día gratis)
+    - Google Gemini: Modelos Gemini 2.5/2.0
+    - OpenAI: GPT-4o, GPT-3.5
+    - Mistral: Modelos Mistral AI
+    - Ollama: Modelos locales (sin límites)
 
 Requisitos de Instalación:
-    - Node.js v20+ (v25 requiere instalación global de dependencias)
-    - Servidor MCP de Supabase instalado globalmente:
-        npm install -g @supabase/mcp-server-supabase @modelcontextprotocol/sdk zod
-    - Variables de entorno en archivo .env:
-        - SUPABASE_PROJECT_ID: ID del proyecto de Supabase
-        - SUPABASE_ACCESS_TOKEN: Token de acceso de Supabase
-        - GOOGLE_API_KEY: API Key de Google Gemini
+    1. Python 3.13+
+    2. uv (gestor de paquetes): pip install uv
+    3. Dependencias: uv sync
+    4. Variables de entorno en archivo .env
 
-Notas de Configuración:
-    - El servidor MCP de Supabase se ejecuta usando el comando global
-      'mcp-server-supabase' en lugar de 'npx' para evitar problemas de
-      compatibilidad con Node.js v25+ y peer dependencies.
-    - Si se usa npx, pueden ocurrir errores de módulos no encontrados
-      (@modelcontextprotocol/sdk, zod) debido a la resolución de dependencias.
+Variables de Entorno Requeridas:
+    - LLM_PROVIDER: Proveedor de LLM (groq, gemini, openai, mistral, ollama)
+    - LLM_MODEL: Modelo específico del proveedor
+    - GROQ_API_KEY: API Key de Groq (si usas Groq)
+    - GOOGLE_API_KEY: API Key de Google (si usas Gemini)
+    - OPENAI_API_KEY: API Key de OpenAI (si usas OpenAI)
+    - FASTMCP_TOKEN: Token de autenticación para FastMCP Cloud
 
 Autenticación Cliente-Servidor MCP:
-    El protocolo MCP soporta diferentes mecanismos de autenticación dependiendo
-    del tipo de transporte utilizado:
+    El protocolo MCP soporta diferentes mecanismos de autenticación:
 
     1. Transporte STDIO (stdin/stdout):
        - Autenticación mediante variables de entorno
-       - Las credenciales se pasan al proceso hijo vía 'env' en la configuración
-       - Ejemplo: SUPABASE_ACCESS_TOKEN para el servidor de Supabase
+       - Las credenciales se pasan al proceso hijo vía 'env'
        - Seguro porque las credenciales no viajan por red
 
     2. Transporte HTTP (streamable_http/sse):
        - Autenticación mediante headers HTTP
-       - Se usa el header 'Authorization' con Bearer Token
+       - Header 'Authorization' con Bearer Token
        - Formato: {"headers": {"authorization": "Bearer <token>"}}
-       - El servidor debe validar el token en cada request
-       - Importante: Usar HTTPS en producción para proteger el token
 
     Flujo de autenticación HTTP:
         Cliente                          Servidor
@@ -54,14 +67,16 @@ Autenticación Cliente-Servidor MCP:
            |  Authorization: Bearer token   |
            | ------------------------------> |
            |                                 |  Validar token
-           |                                 |  Verificar permisos
            |  200 OK / 401 Unauthorized      |
            | <------------------------------ |
-           |                                 |
+
+Uso:
+    $ uv run main.py
 
 Autor: MKevyn
-Versión: 1.3.0
+Versión: 2.0.0
 Fecha: Enero 2026
+Licencia: MIT
 """
 
 # =============================================================================
@@ -71,7 +86,7 @@ import os
 import asyncio
 from typing import Literal, TypedDict
 from langchain_mcp_adapters.client import MultiServerMCPClient
-from langchain_google_genai import ChatGoogleGenerativeAI
+from langchain_core.language_models.chat_models import BaseChatModel
 from dotenv import load_dotenv
 from pydantic import BaseModel
 from langgraph.graph import StateGraph, START, END
@@ -82,9 +97,65 @@ from langgraph.graph import StateGraph, START, END
 # Cargar variables de entorno desde archivo .env para credenciales seguras
 load_dotenv()
 
-# Modelo de Gemini configurable via variable de entorno
-# Opciones: gemini-2.5-flash, gemini-1.5-flash, gemini-1.5-pro, gemini-2.0-flash
-GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.0-flash")
+# =============================================================================
+# CONFIGURACIÓN DE PROVEEDOR LLM
+# =============================================================================
+# Proveedores soportados: gemini, groq, openai, mistral, ollama
+LLM_PROVIDER = os.getenv("LLM_PROVIDER", "groq")
+LLM_MODEL = os.getenv("LLM_MODEL", "llama-3.3-70b-versatile")
+
+# Modelos recomendados por proveedor:
+# - groq: llama-3.3-70b-versatile, llama-3.1-8b-instant, mixtral-8x7b-32768, gemma2-9b-it
+# - gemini: gemini-2.5-flash, gemini-2.0-flash, gemini-2.5-pro
+# - openai: gpt-4o-mini, gpt-4o, gpt-3.5-turbo
+# - mistral: mistral-small-latest, mistral-large-latest
+# - ollama: llama3.2, mistral, phi3 (requiere Ollama instalado localmente)
+
+
+def get_llm() -> BaseChatModel:
+    """
+    Factory function que retorna el LLM configurado según las variables de entorno.
+
+    Soporta múltiples proveedores:
+    - groq: Inferencia ultra-rápida con modelos open-source (14,400 req/día gratis)
+    - gemini: Google Gemini (límites variables según tier)
+    - openai: GPT-4, GPT-3.5 (de pago)
+    - mistral: Modelos Mistral (tier gratuito limitado)
+    - ollama: Modelos locales sin límites
+
+    Returns:
+        BaseChatModel: Instancia del LLM configurado
+
+    Raises:
+        ValueError: Si el proveedor no está soportado
+    """
+    provider = LLM_PROVIDER.lower()
+
+    if provider == "groq":
+        from langchain_groq import ChatGroq
+        return ChatGroq(model=LLM_MODEL)
+
+    elif provider == "gemini":
+        from langchain_google_genai import ChatGoogleGenerativeAI
+        return ChatGoogleGenerativeAI(model=LLM_MODEL)
+
+    elif provider == "openai":
+        from langchain_openai import ChatOpenAI
+        return ChatOpenAI(model=LLM_MODEL)
+
+    elif provider == "mistral":
+        from langchain_mistralai import ChatMistralAI
+        return ChatMistralAI(model=LLM_MODEL)
+
+    elif provider == "ollama":
+        from langchain_ollama import ChatOllama
+        return ChatOllama(model=LLM_MODEL)
+
+    else:
+        raise ValueError(
+            f"Proveedor '{provider}' no soportado. "
+            f"Usa: gemini, groq, openai, mistral, ollama"
+        )
 
 # =============================================================================
 # DEFINICIÓN DEL ESTADO DEL AGENTE
@@ -291,6 +362,7 @@ async def main():
         print("⚠️ Advertencia: Herramienta 'send_email' no encontrada - Envío de emails deshabilitado")
 
     print(f"✅ Herramientas cargadas exitosamente: {[t.name for t in tools]}")
+    print(f"🤖 LLM configurado: {LLM_PROVIDER.upper()} - {LLM_MODEL}")
 
     # =========================================================================
     # DEFINICIÓN DEL GRAFO DE LANGGRAPH
@@ -326,8 +398,8 @@ async def main():
                 prompt_name="detect_action",
                 arguments={"message": state["user_message"]}
             )
-            # Configurar LLM con salida estructurada (Google Gemini)
-            llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
+            # Configurar LLM con salida estructurada
+            llm = get_llm()
             llm_parsed = llm.with_structured_output(DetectActionOutput)
             llm_response = llm_parsed.invoke(prompt)
             print(f"🔍 Acción detectada: {llm_response.action}")
@@ -390,7 +462,7 @@ async def main():
             arguments={"message": state["user_message"]}
         )
         # Procesar con LLM y salida estructurada
-        llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
+        llm = get_llm()
         llm_parsed = llm.with_structured_output(ClientDataOutput)
         llm_response = llm_parsed.invoke(prompt)
         print(f"👤 Datos extraídos: nombre={llm_response.name}, email={llm_response.email}")
@@ -474,7 +546,7 @@ async def main():
                 "products": str(products_list)
             }
         )
-        llm = ChatGoogleGenerativeAI(model=GEMINI_MODEL)
+        llm = get_llm()
         llm_parsed = llm.with_structured_output(GenerateEmailOutput)
         llm_response = llm_parsed.invoke(email_prompt)
 
